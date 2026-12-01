@@ -175,6 +175,10 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
                      fcounter=F,
                      fixV1=NA,
                      show_hyperlinks = FALSE,
+                     select = NULL,
+                     filter = NULL, 
+                     nrows = NA,
+                     pq_collect = TRUE,
                      ...){
 #   cat('\nSTARTING ' %+% cs1(fnRead) %+% '\n')
   flags <- c()
@@ -190,7 +194,8 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
         expr = {
           flexread(this.fnRead, sheetIndex=sheetIndex, sheetName=sheetName, silent=silent, keyby=keyby, char=char, num=num, filetype=filetype,
                    clean.names=clean.names, trimspaces=trimspaces, deluseless=deluseless,rename.from=rename.from, rename.to=rename.to, fcounter=fcounter, 
-                   fixV1=fixV1,show_hyperlinks=show_hyperlinks,...)
+                   fixV1=fixV1,show_hyperlinks=show_hyperlinks,
+                   select=select, filter=filter, nrows=nrows, pq_collect=pq_collect,...)
         },
 #        condition = function(cond) {warning(conditionMessage(cond)); cat('\n'); NULL;},
         error = function(cond) {
@@ -279,7 +284,9 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
   if (!file.exists(fnRead)){stop('... File not found!\n');return(NULL);}
 
   file_info <- fs::file_info(fnRead)
-  file_size <- fs::file_size(fnRead)
+  file_size <- if (dir.exists(fnRead))
+    sum(fs::file_size(list.files(fnRead, full.names = TRUE, recursive = TRUE)))
+  else fs::file_size(fnRead)
 
   cat('\t',yellow(bold(file_info$modification_time)))
   cat('\t',blue(bold(file_size)),'\t')
@@ -301,6 +308,14 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     }
     else if (tolower(tools::file_ext(fnRead)) %in% c('rdata', 'rdat')) {
       filetype <- 'rdata';
+    }
+    else if (tolower(tools::file_ext(fnRead)) %in% c('parquet', 'pq')) {
+      filetype <- 'parquet';
+    }
+    else if (dir.exists(fnRead)) {
+      if (length(list.files(fnRead, pattern = '[.]parquet$', ignore.case = TRUE, recursive = TRUE)) > 0) {
+        filetype <- 'parquet';
+      } else stop('Directory given but it holds no .parquet files: ', fnRead)
     }
     else {filetype <- 'auto';}
     cat(' as ', bold(filetype));
@@ -325,6 +340,33 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     }
 
     rez <- data.table(rez);
+  }
+  else if (filetype == 'parquet') {
+    cat(' with arrow::open_dataset()... ');
+    for (.pkg in c('arrow', 'dplyr')) if (!requireNamespace(.pkg, quietly = TRUE))
+      stop('Reading parquet needs the ', .pkg, " package: install.packages('", .pkg, "')")
+    ds <- arrow::open_dataset(fnRead, format = 'parquet', ...)
+    if (!is.null(filter)) {
+      filter_expr <- if (is.character(filter))
+        str2lang(paste0('(', filter, ')', collapse = ' & '))
+      else filter
+      cat('filter: ', bold(paste(deparse(filter_expr), collapse = ' ')), '... ')
+      ds <- dplyr::filter(ds, !!filter_expr)
+    }
+    if (!is.null(select)) {
+      sel_miss <- setdiff(select, names(ds))
+      if (length(sel_miss) > 0)
+        warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
+      ds <- dplyr::select(ds, dplyr::any_of(select))
+    }
+    if (not.na(nrows))
+      ds <- head(ds, nrows)
+    if (pq_collect == F) {
+      cat('Success (lazy):', paste(c(tryCatch(nrow(ds), error = function(e) NA), length(names(ds))), collapse = ' x '), '\n')
+      return(ds)
+    }
+    rez <- dplyr::collect(ds)
+    setDT(rez)
   }
   else if (filetype == 'sas7bdat') {
     cat(' with sas7bdat::read.sas7bdat()... ');
@@ -379,7 +421,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     cat(' with fread... ');
     flag1 <- 1
     rez <- withCallingHandlers(
-      fread(fnRead, ...),
+      fread(fnRead, select=select, nrows=if(not.na(nrows)) nrows else Inf, ...),
       warning = function(w){
         message(green(bold(w)));
         if (w %~~% 'Added 1 extra default column name for the first column') flags <<- c(flags, 'V1added')
@@ -395,11 +437,26 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
 #  browser()
 
-  if (!is.null(dots$skip) & filetype!='auto'){
+  if (!is.null(dots$skip) & !filetype %in% c('auto', 'parquet')){
     skip <- as.numeric(dots$skip);
     if (!isTRUE(skip>0)) error('*skip* argument must be a positive integer');
     names(rez) <- sapply(rez[skip,], as.character); #as.character(unlist(rez[skip,]));
     rez <- rez[-(1:skip),]
+  }
+
+  if (!is.null(select)) {
+    sel_miss <- setdiff(select, names(rez))
+    if (length(sel_miss) > 0) warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
+    rez <- rez[, intersect(select, names(rez)), with=FALSE]
+  }
+
+  if (not.na(nrows)) rez <- head(rez, nrows)
+
+  if (!is.null(filter)) {
+    filter_expr <- if (is.character(filter))
+      str2lang(paste0('(', filter, ')', collapse = ' & '))
+    else filter
+    rez <- rez[eval(filter_expr)]
   }
 
   if (length(rez)>0) cat('Success:', paste(dim(rez),collapse = ' x '));
@@ -449,6 +506,8 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
   cat('\n')
   return(rez);
 } # e. flexread()
+
+
 
 #########################################################################################################################
 lvec2namedlist <- function(inpVec, split2='='){
@@ -1943,9 +2002,9 @@ dt_normalize_fast <- function(dtIn, cols.key, cols = NULL, cols.skip = character
 # renames duplicated column names
 # MyColumn MyColumn -> MyColumn.1 MyColumn.2
 # former dedup.colnames()
-dt_names_dedup_n <- function(dtIn, sep='.'){
+dt_names_dedup_n <- function(dtIn, sep='.', startfrom1=TRUE){
   inpnames <- names(dtIn)
-  if (sum(duplicated(inpnames))==0) {message('No duplicate names;'); invisible(dtIn);}
+  if (sum(duplicated(inpnames))==0) {message('No duplicate names;'); return(invisible(dtIn));}
   dupnames <- unique(inpnames[duplicated(inpnames)]);
   message('Duplicated columns: ', paste(blue(dupnames), collapse = ', '))
 
@@ -1955,7 +2014,7 @@ dt_names_dedup_n <- function(dtIn, sep='.'){
   #   names(dtIn)[positions] <- newnames
   # }
 
-  names(dtIn) %<>% dedup_vals()
+  names(dtIn) <- dedup_vals(inpnames, sep=sep, startfrom1=startfrom1)
 
   invisible(dtIn);
 }
@@ -3250,3 +3309,29 @@ dt_addnote <- function(dtIn, colname, note, condition=NA, sep='; ', dedup=NA, do
 
   dtIn 
 } # e. dt_addnote()
+
+
+
+# Usage:
+#  dt.pat %<>% dt_aggregate(dt.events[e_Relapse==T & e_drel1>1],colname="p_drelRelapse", expr_build="first(e_drel1)", by='pID')
+dt_aggregate <- function(dt_main, dt_long, colname, condition = NULL, expr_build, by=key(dt_main)) {
+  # Accept either strings or quoted expressions
+  i_expr <- if (is.character(condition)) str2lang(condition) else condition
+  j_expr <- if (is.character(expr_build)) str2lang(expr_build) else expr_build
+
+  # Build .(colname = expr_build)
+  j_call <- as.call(c(as.name("list"), setNames(list(j_expr), colname)))
+
+  # Build dt_long[condition, .(colname = expr), by]; drop i if no condition
+  q <- if (is.null(i_expr)) {
+    substitute(.dt[, J, by = BY], list(J = j_call, BY = by))
+  } else {
+    substitute(.dt[I, J, by = BY], list(I = i_expr, J = j_call, BY = by))
+  }
+
+  # Evaluate with the caller's frame as parent so the expressions can reference caller variables
+  env <- list2env(list(.dt = dt_long), parent = parent.frame())
+  dt.add <- eval(q, env)
+
+  mergeR(dt_main, dt.add, by = by)
+}

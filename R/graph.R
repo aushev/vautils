@@ -183,7 +183,16 @@ ggsaveopen_draw <- function(device, device_args, plots, debug_text = NA) {
   # Closes the device even on error; the file is complete when this function returns.
   on.exit(if (id %in% grDevices::dev.list()) grDevices::dev.off(id))
 
-  for (one_plot in plots) print(one_plot)
+  # print.ggsurvplot()/print.ggplot() call grid.newpage() by default, which leaves a blank
+  # first page on a fresh PDF device: suppress it for the first plot only.
+  for (i in seq_along(plots)) {
+    one_plot <- plots[[i]]
+    if (inherits(one_plot, c("ggplot", "ggsurvplot"))) {
+      print(one_plot, newpage = (i > 1))
+    } else {
+      print(one_plot)
+    }
+  }
 
   if (any(!is.na(debug_text))) {
     message("Printing debug_text.")
@@ -203,9 +212,9 @@ ggsaveopen_draw <- function(device, device_args, plots, debug_text = NA) {
 ggsaveopen <- function(
     fn,
     inpPlot = last_plot(),
-    OUT = 2,                # 0 = skip, 1 = save only, 2 = save and open
-    device = NULL,          # function, or name such as "pdf", "png", "cairo_pdf"
-    dir = NULL,
+    OUT     = 2,                # 0 = skip, 1 = save only, 2 = save and open
+    device  = NULL,          # function, or name such as "pdf", "png", "cairo_pdf"
+    dir     = NULL,
     use_print = FALSE,      # draw with print() on an explicit device instead of ggsave()
     width = 8, height = 8, res = 300,
     debug_text = NA,        # extra last page (multipage devices, use_print path only)
@@ -474,7 +483,7 @@ geom_box_custom <- function(inpDT, byX, colY, q=0.25, barwidth=0.5, ...){
 }
 
 
-gghist <- function(inpDT, val.col, col.mean='red',col.med='darkgreen',lg10=NA,col.line='grey30',col.fill='grey80', xlab=val.col, showCI=T, q_ci=0.95,...){
+gghist <- function(inpDT, val.col, col.mean='red',col.med='darkgreen', lg10=NA,col.line='grey30',col.fill='grey80', xlab=val.col, showCI=T, q_ci=0.95,...){
 #   browser()
   if (!is.data.frame(inpDT) & is.null(dim(inpDT)) & length(inpDT)>0 ){
     inpDT <- data.table(value=inpDT)
@@ -507,7 +516,7 @@ gghist <- function(inpDT, val.col, col.mean='red',col.med='darkgreen',lg10=NA,co
   if (not.na(col.med)) # show vertical line for median
     pHist <- pHist +
      geom_vline(xintercept = val.median, linetype='dashed', col=col.med)+
-     ggplot2::annotate('text', x=val.median, y=0, label=round(val.median,2), col=col.med, angle=90, vjust=-0.5, hjust=-0.2)
+     ggplot2::annotate('text', x=val.median, y=0, label=round(val.median,2), col=col.med, angle=90, vjust=-0.5, hjust=-0.2, fontface = 'bold')
 
   if (not.na(col.mean)) # show vertical line for mean
     pHist <- pHist +

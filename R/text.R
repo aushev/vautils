@@ -1007,17 +1007,23 @@ va_txt_initials <- function(inpTxt, collapse=''){
 }
 
 
-# dedup_vals(cs('abc def abc xyz')) -> abc.1 def abc.2 xyz
-dedup_vals <- function(inpvec, sep='.'){
+# dedup_vals(cs('abc def abc abc xyz abc')) -> abc.1 def abc.2 abc.3 xyz abc.4
+# dedup_vals(cs('abc def abc abc xyz abc'), startfrom1=F) -> abc def abc.1 abc.2 xyz abc.3
+dedup_vals <- function(inpvec, sep='.', startfrom1=TRUE){
   if (sum(duplicated(inpvec))==0) {
     #  message('No duplicate values;');
-    invisible(inpvec);
+    return(invisible(inpvec));
   }
   dupvals <- unique(inpvec[duplicated(inpvec)]);
 
   for (val in dupvals){
     positions <- which(inpvec==val);
-    newvals <- paste0(val,sep,seqlen(positions))
+    if (startfrom1) {
+      newvals <- paste0(val,sep,seqlen(positions))
+    } else {
+      # first occurrence keeps its name; later ones are numbered 1, 2, ...
+      newvals <- c(val, paste0(val,sep,seq_len(length(positions)-1)))
+    }
     inpvec[positions] <- newvals
   }
   inpvec

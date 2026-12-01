@@ -6,9 +6,9 @@ se <- function(input, na.rm=T) {
 
 perc.ranks <- function(x) trunc(rank(x))/length(x)
 
-NA_get <- function(obj){
-  #if (class(obj)=="numeric") return(NA_real_);
-  #if (class(obj)=="logical") return(NA_);
+NA_get <- function(x) {
+  stopifnot(is.atomic(x), !is.raw(x))
+  unname(x[NA_integer_])
 }
 
 percent <- function(num1, ndig=2){
@@ -521,22 +521,18 @@ prop.test.str <- function(inpStr,...){
 }
 
 
-getmode <- function(x, all=F, na.rm=T, noNULL=T, valNA=NULL) {
-  if (na.rm==T) x <- na.omit(x)
-  freq_table <- table(x)
-  max_freq <- maxI(freq_table)
-  mode_values <- names(freq_table[freq_table==max_freq])
-  if (all==F & length(mode_values)>1){
-    retval <- sort(mode_values)[floor(length(mode_values)/2)+1]
-  } else retval <- mode_values
-
-  if (noNULL==T & is.null(retval)) {
-    if (is.null(valNA)) {
-      valNA <- NA_get(x)
-    }
-    retval <- valNA
+getmode <- function(x, all = FALSE, na.rm = TRUE, noNULL = TRUE, valNA = NULL) {
+  if (na.rm) x <- x[!is.na(x)]
+  ux <- unique(x)
+  if (length(ux) == 0L) {
+    if (!noNULL) return(NULL)
+    return(if (is.null(valNA)) NA_get(x) else valNA)
   }
-  return(retval)
+  freq  <- tabulate(match(x, ux), nbins = length(ux))
+  modes <- ux[freq == max(freq)]
+  if (!all && length(modes) > 1L)
+    modes <- sort(modes, na.last = TRUE)[floor(length(modes) / 2) + 1L]
+  modes
 }
 
 
