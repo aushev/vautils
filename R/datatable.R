@@ -206,6 +206,27 @@ split_sheet_suffix <- function(fnInp){
   return(list(fn = ret$fn, sheetIndex = sheetIndex, sheetName = sheetName))
 }
 
+# Guesses the type of an existing file (or folder) from its name, for flexread().
+# Returns 'auto' if the type is not recognized: such files are read with fread()
+guess_filetype <- function(fnInp){
+  if (substrRight(fnInp,4) %in% cs('xlsx xlsm .xls')) return('xls')
+  if (substrRight(fnInp,8) == 'sas7bdat')             return('sas7bdat')
+  if (substrRight(fnInp,3) == 'sav')                  return('spss')
+  if (substrRight(fnInp,3) == 'zip')                  return('zip')
+
+  file_ext <- tolower(tools::file_ext(fnInp))
+  if (file_ext %in% c('rdata', 'rdat')) return('rdata')
+  if (file_ext %in% c('parquet', 'pq')) return('parquet')
+
+  if (dir.exists(fnInp)){
+    pq_files <- list.files(fnInp, pattern = '[.]parquet$', ignore.case = TRUE, recursive = TRUE)
+    if (length(pq_files) == 0) stop('Directory given but it holds no .parquet files: ', fnInp)
+    return('parquet')
+  }
+
+  return('auto')
+}
+
 #######################################################################################################################################
 # The sheet can also be given in fnRead, after '||' or '::' (see split_sheet_suffix() above):
 #   flexread('myfile.xlsx||Sheet1')  - by name
@@ -355,31 +376,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
 
   if (is.null(filetype)){
-    #cat('Trying to guess filetype... ');
-    if (substrRight(fnRead,4) %in% cs('xlsx xlsm .xls')) {
-      filetype <- 'xls';
-    }
-    else if (substrRight(fnRead,8) == 'sas7bdat') {
-      filetype <- 'sas7bdat';
-    }
-    else if (substrRight(fnRead,3) == 'sav') {
-      filetype <- 'spss';
-    }
-    else if (substrRight(fnRead,3) == 'zip') {
-      filetype <- 'zip';
-    }
-    else if (tolower(tools::file_ext(fnRead)) %in% c('rdata', 'rdat')) {
-      filetype <- 'rdata';
-    }
-    else if (tolower(tools::file_ext(fnRead)) %in% c('parquet', 'pq')) {
-      filetype <- 'parquet';
-    }
-    else if (dir.exists(fnRead)) {
-      if (length(list.files(fnRead, pattern = '[.]parquet$', ignore.case = TRUE, recursive = TRUE)) > 0) {
-        filetype <- 'parquet';
-      } else stop('Directory given but it holds no .parquet files: ', fnRead)
-    }
-    else {filetype <- 'auto';}
+    filetype <- guess_filetype(fnRead)
     cat(' as ', bold(filetype));
   }
 
