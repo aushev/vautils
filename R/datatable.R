@@ -272,11 +272,14 @@ flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, tr
     if (! class(dtIn[[.col]]) %===% 'character') set(dtIn, j = .col, value = as.character(dtIn[[.col]]))
   }
 
-  if (not.na(keyby)) {
-    if (sum(keyby %in% names(dtIn))>0) {
-      cat('\n Setting key column(s): ' %+% bold(keyby %&% names(dtIn)))
-      setkeyv(dtIn, keyby)
-    } else warning('Key columns not found!')
+  if (any(not.na(keyby))) {
+    key_cols <- keyby %&% names(dtIn)
+    key_miss <- keyby %-% names(dtIn)
+    if (length(key_miss) > 0) warning('key column(s) not found, skipped: ', paste(key_miss, collapse = ', '))
+    if (length(key_cols) > 0) {
+      cat('\n Setting key column(s): ' %+% bold(paste(key_cols, collapse = ', ')))
+      setkeyv(dtIn, key_cols)
+    }
   }
 
   if (clean.names == T) names(dtIn) <- cleannames(names(dtIn))
