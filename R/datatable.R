@@ -328,6 +328,30 @@ flexread_parquet <- function(fnRead, select, filter_expr, nrows, pq_collect, ...
   return(rez)
 }
 
+# Reads a text file (csv, tsv etc.) with fread(), for flexread(). Warnings are shown as messages.
+# The columns used in filter are read too, even if they are not in select.
+# fixV1: see fixLastCol(). '...' goes to fread()
+flexread_fread <- function(fnRead, select, filter_expr, nrows, fixV1, ...){
+  cat(' with fread... ')
+  V1added <- FALSE
+
+  rez <- withCallingHandlers(
+    fread(fnRead, select=if (!is.null(select)) union(select, all.vars(filter_expr)), nrows=if(not.na(nrows)) nrows else Inf, ...),
+    warning = function(w){
+      message(green(bold(w)))
+      if (w %~~% 'Added 1 extra default column name for the first column') V1added <<- TRUE
+      invokeRestart("muffleWarning")
+    }
+  )
+
+  if (not.na(fixV1) & V1added) {
+    message('Fixing V1 column')
+    rez %<>% fixLastCol(colName = fixV1)
+  }
+
+  return(rez)
+}
+
 # Final processing of the table after it was read, for flexread(). The order matters:
 # num, char and keyby expect the original column names, rename.from - the cleaned ones
 flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, trimspaces, rename.from, rename.to, silent){
@@ -387,7 +411,6 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
                      pq_collect = TRUE,
                      ...){
 #   cat('\nSTARTING ' %+% cs1(fnRead) %+% '\n')
-  flags <- c()
   if (fcounter==T){
     this_counter <- flexread_counter()
     cat('  ',this_counter,'   ')
@@ -474,8 +497,6 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     cat(' as ', bold(filetype));
   }
 
-  flag1 <- 0
-
   if (filetype=='xls'){
     rez <- flexread_xls(fnRead, sheetIndex=sheetIndex, sheetName=sheetName, openxlsx_ver=openxlsx_ver, show_hyperlinks=show_hyperlinks, ...)
   }
@@ -533,20 +554,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- as.data.table(rez)
   }
   else {
-    cat(' with fread... ');
-    flag1 <- 1
-    rez <- withCallingHandlers(
-      fread(fnRead, select=if (!is.null(select)) union(select, all.vars(filter_expr)), nrows=if(not.na(nrows)) nrows else Inf, ...),
-      warning = function(w){
-        message(green(bold(w)));
-        if (w %~~% 'Added 1 extra default column name for the first column') flags <<- c(flags, 'V1added')
-        invokeRestart("muffleWarning");
-      } # e. warning function
-    )# e. withCallingHandlers()
-    if (not.na(fixV1) & 'V1added' %in% flags) {
-      message('Fixing V1 column')
-      rez %<>% fixLastCol(colName = fixV1)
-    }
+    rez <- flexread_fread(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, fixV1=fixV1, ...)
   }# e. fread
 
 
