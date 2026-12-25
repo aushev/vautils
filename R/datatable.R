@@ -220,6 +220,10 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
   if (is.na(fnRead))
     stop(bold(italic('NA')) %+% ' provided as input file name.');
 
+  filter_expr <- if (is.character(filter))
+    str2lang(paste0('(', filter, ')', collapse = ' & '))
+  else filter
+
 
   msgOp <- '\nOpening ' %+% bold(fnRead)
   if (not.na(sheetName)) msgOp <- msgOp %+% ' ' %+% bold(green(sheetName))
@@ -347,9 +351,6 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
       stop('Reading parquet needs the ', .pkg, " package: install.packages('", .pkg, "')")
     ds <- arrow::open_dataset(fnRead, format = 'parquet', ...)
     if (!is.null(filter)) {
-      filter_expr <- if (is.character(filter))
-        str2lang(paste0('(', filter, ')', collapse = ' & '))
-      else filter
       cat('filter: ', bold(paste(deparse(filter_expr), collapse = ' ')), '... ')
       ds <- dplyr::filter(ds, !!filter_expr)
     }
@@ -421,7 +422,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     cat(' with fread... ');
     flag1 <- 1
     rez <- withCallingHandlers(
-      fread(fnRead, select=select, nrows=if(not.na(nrows)) nrows else Inf, ...),
+      fread(fnRead, select=if (!is.null(select)) union(select, all.vars(filter_expr)), nrows=if(not.na(nrows)) nrows else Inf, ...),
       warning = function(w){
         message(green(bold(w)));
         if (w %~~% 'Added 1 extra default column name for the first column') flags <<- c(flags, 'V1added')
@@ -444,19 +445,15 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- rez[-(1:skip),]
   }
 
+  if (not.na(nrows)) rez <- head(rez, nrows)
+
+  # parquet was already filtered above, before its unselected columns were dropped
+  if (!is.null(filter) && filetype != 'parquet') rez <- rez[eval(filter_expr)]
+
   if (!is.null(select)) {
     sel_miss <- setdiff(select, names(rez))
     if (length(sel_miss) > 0) warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
     rez <- rez[, intersect(select, names(rez)), with=FALSE]
-  }
-
-  if (not.na(nrows)) rez <- head(rez, nrows)
-
-  if (!is.null(filter)) {
-    filter_expr <- if (is.character(filter))
-      str2lang(paste0('(', filter, ')', collapse = ' & '))
-    else filter
-    rez <- rez[eval(filter_expr)]
   }
 
   if (length(rez)>0) cat('Success:', paste(dim(rez),collapse = ' x '));
