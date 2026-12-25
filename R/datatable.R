@@ -260,6 +260,23 @@ guess_filetype <- function(fnInp){
   return('auto')
 }
 
+# For flexread(): is nrows listed before filter in the call? Also TRUE if the order is not known,
+# for example if one of them is not named.
+# call1 - the call to flexread(), env_caller - where it was called from: if '...' was passed on to
+# flexread(), the names of the arguments in it are taken from there
+is_nrows_first <- function(call1, env_caller){
+  arg_names <- names(call1)
+  ndx_dots  <- which(as.character(call1) == '...')
+  if (length(ndx_dots) == 1){
+    dots_names <- names(eval(quote(substitute(list(...))), env_caller))[-1]
+    arg_names  <- append(arg_names, dots_names, after = ndx_dots)
+  }
+
+  all_args  <- names(formals(flexread)) %-% 'nrows_first'
+  arg_names <- all_args[pmatch(arg_names, all_args)] # full names, if they were abbreviated
+  return(!isTRUE(match('filter', arg_names) < match('nrows', arg_names)))
+}
+
 # Reads one sheet of an Excel file, for flexread(). sheetName has priority over sheetIndex.
 # '...' goes to openxlsx::read.xlsx() or openxlsx2::read_xlsx(), depending on openxlsx_ver.
 # skip: number of rows to skip before the header, like in fread(). It is after '...' so that
@@ -297,13 +314,17 @@ flexread_xls <- function(fnRead, sheetIndex, sheetName, openxlsx_ver, show_hyper
 # Reads a parquet file, or a folder with parquet files, for flexread(). filter, select and nrows
 # are applied before the data is loaded into memory. With pq_collect=FALSE the data is not loaded:
 # returns a dplyr query (or an arrow dataset), not a data.table.
+# If nrows is applied after filter, for big files it can be any nrows of the matching rows, not
+# necessarily the first ones, because arrow filters parts of the data in parallel.
 # '...' goes to arrow::open_dataset()
-flexread_parquet <- function(fnRead, select, filter_expr, nrows, pq_collect, ...){
+flexread_parquet <- function(fnRead, select, filter_expr, nrows, nrows_first, pq_collect, ...){
   cat(' with arrow::open_dataset()... ')
   for (.pkg in cs('arrow,dplyr')) if (!requireNamespace(.pkg, quietly = TRUE))
     stop('Reading parquet needs the ', .pkg, " package: install.packages('", .pkg, "')")
 
   ds <- arrow::open_dataset(fnRead, format = 'parquet', ...)
+
+  if (not.na(nrows) && nrows_first) ds <- head(ds, nrows)
 
   if (!is.null(filter_expr)) {
     cat('filter: ', bold(paste(deparse(filter_expr), collapse = ' ')), '... ')
@@ -316,7 +337,7 @@ flexread_parquet <- function(fnRead, select, filter_expr, nrows, pq_collect, ...
     ds <- dplyr::select(ds, dplyr::any_of(select))
   }
 
-  if (not.na(nrows)) ds <- head(ds, nrows)
+  if (not.na(nrows) && !nrows_first) ds <- head(ds, nrows)
 
   if (pq_collect == F) {
     cat('Success (lazy):', paste(c(tryCatch(nrow(ds), error = function(e) NA), length(names(ds))), collapse = ' x '), '\n')
@@ -329,14 +350,16 @@ flexread_parquet <- function(fnRead, select, filter_expr, nrows, pq_collect, ...
 }
 
 # Reads a text file (csv, tsv etc.) with fread(), for flexread(). Warnings are shown as messages.
-# The columns used in filter are read too, even if they are not in select.
+# The columns used in filter are read too, even if they are not in select. If nrows is to be
+# applied after filter, all rows are read here, and flexread() does the rest.
 # fixV1: see fixLastCol(). '...' goes to fread()
-flexread_fread <- function(fnRead, select, filter_expr, nrows, fixV1, ...){
+flexread_fread <- function(fnRead, select, filter_expr, nrows, nrows_first, fixV1, ...){
   cat(' with fread... ')
   V1added <- FALSE
+  nrows_read <- if (not.na(nrows) && (nrows_first || is.null(filter_expr))) nrows else Inf
 
   rez <- withCallingHandlers(
-    fread(fnRead, select=if (!is.null(select)) union(select, all.vars(filter_expr)), nrows=if(not.na(nrows)) nrows else Inf, ...),
+    fread(fnRead, select=if (!is.null(select)) union(select, all.vars(filter_expr)), nrows=nrows_read, ...),
     warning = function(w){
       message(green(bold(w)))
       if (w %~~% 'Added (1|an) extra default column name for the first column') V1added <<- TRUE
@@ -383,7 +406,8 @@ flexread_zip <- function(fnRead, args_read){
   if (length(zip_files) == 0) stop('No files found in zip archive: ', fnRead)
   message(' Found ', length(zip_files), ' file(s) in zip. Reading...')
 
-  rez_list <- lapply(zip_files, function(this.fnRead) do.call(flexread, c(list(fnRead = this.fnRead), args_read)))
+  # quote=TRUE is needed for filter=quote(...): otherwise do.call() evaluates it
+  rez_list <- lapply(zip_files, function(this.fnRead) do.call(flexread, c(list(fnRead = this.fnRead), args_read), quote=TRUE))
   rez_list <- Filter(Negate(is.null), rez_list)
   if (length(rez_list) == 0) stop('All files in zip archive failed to read.')
 
@@ -436,6 +460,10 @@ flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, tr
 #   flexread('myfile.xlsx||Sheet1')  - by name
 #   flexread('myfile.xlsx||2')       - by index
 #   flexread("myfile.xlsx||'2'")     - by name, even though it is numeric
+# filter and nrows are applied in the order they are listed in the call:
+#   flexread('myfile.csv', nrows=10, filter='id>2')  - takes the first 10 rows, then filters them
+#   flexread('myfile.csv', filter='id>2', nrows=10)  - filters, then takes the first 10 rows found
+# nrows_first=TRUE or FALSE sets the order regardless of the call
 #' @export
 flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
                      silent=T, keyby = NA, char=NULL, num=NULL, filetype=NULL,
@@ -449,12 +477,15 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
                      filter = NULL, 
                      nrows = NA,
                      pq_collect = TRUE,
-                     ...){
+                     ...,
+                     nrows_first = NA){
 #   cat('\nSTARTING ' %+% cs1(fnRead) %+% '\n')
   if (fcounter==T){
     this_counter <- flexread_counter()
     cat('  ',this_counter,'   ')
   }
+
+  if (is.na(nrows_first)) nrows_first <- is_nrows_first(sys.call(), parent.frame())
 
   # sheetIndex=NULL means "not provided": this is how the call for multiple files below passes it on
   index_given <- !missing(sheetIndex) && !is.null(sheetIndex)
@@ -474,7 +505,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
           flexread(this.fnRead, sheetIndex=if (index_given) sheetIndex, sheetName=sheetName, silent=silent, keyby=keyby, char=char, num=num, filetype=filetype,
                    clean.names=clean.names, trimspaces=trimspaces, deluseless=deluseless,rename.from=rename.from, rename.to=rename.to, fcounter=fcounter, 
                    fixV1=fixV1,show_hyperlinks=show_hyperlinks,
-                   select=select, filter=filter, nrows=nrows, pq_collect=pq_collect,...)
+                   select=select, filter=filter, nrows=nrows, nrows_first=nrows_first, pq_collect=pq_collect,...)
         },
 #        condition = function(cond) {warning(conditionMessage(cond)); cat('\n'); NULL;},
         error = function(cond) {
@@ -541,7 +572,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- flexread_xls(fnRead, sheetIndex=sheetIndex, sheetName=sheetName, openxlsx_ver=openxlsx_ver, show_hyperlinks=show_hyperlinks, ...)
   }
   else if (filetype == 'parquet') {
-    rez <- flexread_parquet(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, pq_collect=pq_collect, ...)
+    rez <- flexread_parquet(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, nrows_first=nrows_first, pq_collect=pq_collect, ...)
     if (pq_collect == F) return(rez)
   }
   else if (filetype == 'sas7bdat') {
@@ -564,7 +595,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- flexread_rdata(fnRead)
   }
   else {
-    rez <- flexread_fread(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, fixV1=fixV1, ...)
+    rez <- flexread_fread(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, nrows_first=nrows_first, fixV1=fixV1, ...)
   }# e. fread
 
 
@@ -578,15 +609,16 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- rez[-(1:skip),]
   }
 
-  if (not.na(nrows)) rez <- head(rez, nrows)
-
-  # parquet was already filtered above, before its unselected columns were dropped
-  if (!is.null(filter) && filetype != 'parquet') rez <- rez[eval(filter_expr)]
-
-  if (!is.null(select)) {
-    sel_miss <- setdiff(select, names(rez))
-    if (length(sel_miss) > 0) warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
-    rez <- rez[, intersect(select, names(rez)), with=FALSE]
+  # for parquet all this was already done in flexread_parquet()
+  if (filetype != 'parquet') {
+    if (not.na(nrows) && nrows_first)  rez <- head(rez, nrows)
+    if (!is.null(filter))              rez <- rez[eval(filter_expr)]
+    if (not.na(nrows) && !nrows_first) rez <- head(rez, nrows)
+    if (!is.null(select)) {
+      sel_miss <- select %-% names(rez)
+      if (length(sel_miss) > 0) warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
+      rez <- rez[, select %&% names(rez), with=FALSE]
+    }
   }
 
   if (length(rez)>0) cat('Success:', paste(dim(rez),collapse = ' x '));
