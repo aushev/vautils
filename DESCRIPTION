@@ -2,7 +2,7 @@ Package: vautils
 Type: Package
 Title: Helper Functions for Everyday Data Processing
 Date: 2026-12-25
-Version: 0.1.2.74
+Version: 0.1.2.75
 Authors@R: person("Vasily", "Aushev", email = "vasily@aushev.name",
         role = c("aut", "cre"))
 Description: A personal collection of helper functions for routine data
@@ -15,9 +15,12 @@ License: MIT + file LICENSE
 URL: https://github.com/aushev/vautils
 BugReports: https://github.com/aushev/vautils/issues
 Encoding: UTF-8
-Imports: magrittr, data.table, ggplot2, dplyr, crayon
+Imports: clipr, crayon, dplyr, fs, ggplot2, grDevices, grid, magrittr,
+        scales, stringi, stringr, tools, utils
 Roxygen: list(markdown = TRUE)
 Depends: data.table
-Suggests: fs, clipr, scales, zoo, knitr, rstudioapi, DT, googledrive,
-        ggrepel, quantmod
+Suggests: arrow, Biobase, BiocManager, bit64, DT, eulerr, foreign,
+        googledrive, knitr, lubridate, openxlsx, openxlsx2, rstudioapi,
+        S4Vectors, sas7bdat, splitstackshape, survival, survminer,
+        text2vec, XML, xml2, zoo
 Config/roxygen2/version: 8.0.0
