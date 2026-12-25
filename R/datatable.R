@@ -339,7 +339,7 @@ flexread_fread <- function(fnRead, select, filter_expr, nrows, fixV1, ...){
     fread(fnRead, select=if (!is.null(select)) union(select, all.vars(filter_expr)), nrows=if(not.na(nrows)) nrows else Inf, ...),
     warning = function(w){
       message(green(bold(w)))
-      if (w %~~% 'Added 1 extra default column name for the first column') V1added <<- TRUE
+      if (w %~~% 'Added (1|an) extra default column name for the first column') V1added <<- TRUE
       invokeRestart("muffleWarning")
     }
   )
