@@ -1,14 +1,20 @@
 Package: vautils
 Type: Package
-Title: data processing routines
+Title: Helper Functions for Everyday Data Processing
 Date: 2026-12-25
-Version: 0.1.2.72
-Author: Vasily Aushev
-Maintainer: Vasily Aushev <vasily@aushev.name>
-Description: helper functions. under development
+Version: 0.1.2.73
+Authors@R: person("Vasily", "Aushev", email = "vasily@aushev.name",
+        role = c("aut", "cre"))
+Description: A personal collection of helper functions for routine data
+        work: reading tables from various file formats and sources with
+        a single function, cleaning, merging and summarizing
+        'data.table' objects, processing text, plotting with 'ggplot2',
+        and short infix operators for common operations. Includes
+        several 'RStudio' addins. Under active development.
 License: to be defined
+URL: https://github.com/aushev/vautils
+BugReports: https://github.com/aushev/vautils/issues
 Encoding: UTF-8
-LazyData: true
 Imports: magrittr, data.table, ggplot2, dplyr, crayon
 Roxygen: list(markdown = TRUE)
 Depends: data.table
