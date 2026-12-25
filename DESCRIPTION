@@ -2,7 +2,7 @@ Package: vautils
 Type: Package
 Title: Helper Functions for Everyday Data Processing
 Date: 2026-12-25
-Version: 0.1.2.73
+Version: 0.1.2.74
 Authors@R: person("Vasily", "Aushev", email = "vasily@aushev.name",
         role = c("aut", "cre"))
 Description: A personal collection of helper functions for routine data
@@ -11,7 +11,7 @@ Description: A personal collection of helper functions for routine data
         'data.table' objects, processing text, plotting with 'ggplot2',
         and short infix operators for common operations. Includes
         several 'RStudio' addins. Under active development.
-License: to be defined
+License: MIT + file LICENSE
 URL: https://github.com/aushev/vautils
 BugReports: https://github.com/aushev/vautils/issues
 Encoding: UTF-8
