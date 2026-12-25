@@ -222,7 +222,9 @@ fetch_remote <- function(fnInp){
   return(fnInp)
 }
 
-# Downloads a Google Drive file to the current directory, returns the path to the downloaded file
+# Downloads a Google Drive file to the current directory, returns the path to the downloaded file.
+# If the directory has the file only as a cloud stub (it is listed, but can't be opened), the stub is
+# not touched, and the file is downloaded to a temporary directory
 fetch_drive <- function(drive_id){
   message(' Opening as Google Drive file.')
 
@@ -232,8 +234,8 @@ fetch_drive <- function(drive_id){
   dest     <- file_safeSavePath(fn_save, dir = dir_save, on_exists = 'overwrite')
 
   if (!file.exists(dest) && (basename(dest) %in% list.files(dir_save, all.files = TRUE))){
-    message(' Seems the file already exists as a stub.')
-    return(dest)
+    message(' Seems the file already exists as a stub. Downloading to a temporary directory instead.')
+    dest <- tempdir() %path% basename(dest)
   }
 
   return(googledrive::drive_download(drive_id, path = dest, overwrite = TRUE)$local_path)
