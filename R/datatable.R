@@ -484,9 +484,10 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
 #  browser()
 
-  if (!is.null(dots$skip) & !filetype %in% c('auto', 'parquet')){
-    skip <- as.numeric(dots$skip);
-    if (!isTRUE(skip>0)) error('*skip* argument must be a positive integer');
+  # not dots$skip: that would also match skipEmptyRows, skipEmptyCols etc.
+  if (!is.null(dots[['skip']]) & !filetype %in% c('auto', 'parquet')){
+    skip <- as.numeric(dots[['skip']]);
+    if (!isTRUE(skip>0)) stop('*skip* argument must be a positive integer');
     names(rez) <- sapply(rez[skip,], as.character); #as.character(unlist(rez[skip,]));
     rez <- rez[-(1:skip),]
   }
