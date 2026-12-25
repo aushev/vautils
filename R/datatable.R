@@ -294,6 +294,40 @@ flexread_xls <- function(fnRead, sheetIndex, sheetName, openxlsx_ver, show_hyper
   return(data.table(rez))
 }
 
+# Reads a parquet file, or a folder with parquet files, for flexread(). filter, select and nrows
+# are applied before the data is loaded into memory. With pq_collect=FALSE the data is not loaded:
+# returns a dplyr query (or an arrow dataset), not a data.table.
+# '...' goes to arrow::open_dataset()
+flexread_parquet <- function(fnRead, select, filter_expr, nrows, pq_collect, ...){
+  cat(' with arrow::open_dataset()... ')
+  for (.pkg in cs('arrow,dplyr')) if (!requireNamespace(.pkg, quietly = TRUE))
+    stop('Reading parquet needs the ', .pkg, " package: install.packages('", .pkg, "')")
+
+  ds <- arrow::open_dataset(fnRead, format = 'parquet', ...)
+
+  if (!is.null(filter_expr)) {
+    cat('filter: ', bold(paste(deparse(filter_expr), collapse = ' ')), '... ')
+    ds <- dplyr::filter(ds, !!filter_expr)
+  }
+
+  if (!is.null(select)) {
+    sel_miss <- select %-% names(ds)
+    if (length(sel_miss) > 0) warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
+    ds <- dplyr::select(ds, dplyr::any_of(select))
+  }
+
+  if (not.na(nrows)) ds <- head(ds, nrows)
+
+  if (pq_collect == F) {
+    cat('Success (lazy):', paste(c(tryCatch(nrow(ds), error = function(e) NA), length(names(ds))), collapse = ' x '), '\n')
+    return(ds)
+  }
+
+  rez <- dplyr::collect(ds)
+  setDT(rez)
+  return(rez)
+}
+
 # Final processing of the table after it was read, for flexread(). The order matters:
 # num, char and keyby expect the original column names, rename.from - the cleaned ones
 flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, trimspaces, rename.from, rename.to, silent){
@@ -446,28 +480,8 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- flexread_xls(fnRead, sheetIndex=sheetIndex, sheetName=sheetName, openxlsx_ver=openxlsx_ver, show_hyperlinks=show_hyperlinks, ...)
   }
   else if (filetype == 'parquet') {
-    cat(' with arrow::open_dataset()... ');
-    for (.pkg in c('arrow', 'dplyr')) if (!requireNamespace(.pkg, quietly = TRUE))
-      stop('Reading parquet needs the ', .pkg, " package: install.packages('", .pkg, "')")
-    ds <- arrow::open_dataset(fnRead, format = 'parquet', ...)
-    if (!is.null(filter)) {
-      cat('filter: ', bold(paste(deparse(filter_expr), collapse = ' ')), '... ')
-      ds <- dplyr::filter(ds, !!filter_expr)
-    }
-    if (!is.null(select)) {
-      sel_miss <- setdiff(select, names(ds))
-      if (length(sel_miss) > 0)
-        warning('select column(s) not found, skipped: ', paste(sel_miss, collapse = ', '))
-      ds <- dplyr::select(ds, dplyr::any_of(select))
-    }
-    if (not.na(nrows))
-      ds <- head(ds, nrows)
-    if (pq_collect == F) {
-      cat('Success (lazy):', paste(c(tryCatch(nrow(ds), error = function(e) NA), length(names(ds))), collapse = ' x '), '\n')
-      return(ds)
-    }
-    rez <- dplyr::collect(ds)
-    setDT(rez)
+    rez <- flexread_parquet(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, pq_collect=pq_collect, ...)
+    if (pq_collect == F) return(rez)
   }
   else if (filetype == 'sas7bdat') {
     cat(' with sas7bdat::read.sas7bdat()... ');
