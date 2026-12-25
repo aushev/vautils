@@ -165,7 +165,52 @@ is_char_drive_id <- function(input){
   )
 }
 
+# Google Drive URL -> file ID; anything else is returned as is
+drive_url2id <- function(input){
+  for (re.gid in c('.*[?&]id=([a-zA-Z0-9_-]{33,44}).*', '.*/d/([a-zA-Z0-9_-]{33,44})/?.*')){
+    if (input %~~% re.gid) input <- gsub(re.gid, '\\1', input)
+  }
+  return(input)
+}
+
+# Splits 'file.xlsx||sheet' or 'file.xlsx::sheet' at the last separator. '||' is attempted first,
+# '::' is used if there is no '||' or if splitting by '||' doesn't lead to an existing file.
+# Returns NULL if there is nothing to split (including when the full string is an existing file),
+# otherwise a list:
+#   fn         - file name, or Google Drive ID/URL
+#   sheetIndex - for a numeric suffix, otherwise 1
+#   sheetName  - for any other suffix, otherwise NA. For a suffix in quotes it has two values to
+#                look for, in this order: without the quotes, and as provided
+split_sheet_suffix <- function(fnInp){
+  if (fnInp %inherits% 'drive_id' || is.na(fnInp) || file.exists(fnInp)) return(NULL)
+
+  ret <- NULL
+  for (re.sep in c('^(.+)[|][|](.+)$', '^(.+)::(.+)$')){
+    if (!grepl(re.sep, fnInp)) next
+    this_split <- list(fn = sub(re.sep, '\\1', fnInp), suffix = sub(re.sep, '\\2', fnInp))
+    if (is.null(ret)) ret <- this_split
+    if (file.exists(this_split$fn) || is_char_drive_id(drive_url2id(this_split$fn))) {
+      ret <- this_split
+      break
+    }
+  }
+  if (is.null(ret)) return(NULL)
+
+  re.quoted <- '^([\'"])(.*)\\1$'
+  sheetIndex <- 1
+  sheetName  <- NA
+  if (grepl('^[0-9]+$', ret$suffix)) sheetIndex <- as.numeric(ret$suffix)
+  else if (grepl(re.quoted, ret$suffix)) sheetName <- c(sub(re.quoted, '\\2', ret$suffix), ret$suffix)
+  else sheetName <- ret$suffix
+
+  return(list(fn = ret$fn, sheetIndex = sheetIndex, sheetName = sheetName))
+}
+
 #######################################################################################################################################
+# The sheet can also be given in fnRead, after '||' or '::' (see split_sheet_suffix() above):
+#   flexread('myfile.xlsx||Sheet1')  - by name
+#   flexread('myfile.xlsx||2')       - by index
+#   flexread("myfile.xlsx||'2'")     - by name, even though it is numeric
 #' @export
 flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
                      silent=T, keyby = NA, char=NULL, num=NULL, filetype=NULL,
@@ -187,12 +232,22 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     cat('  ',this_counter,'   ')
   }
 
+  # sheetIndex=NULL means "not provided": this is how the call for multiple files below passes it on
+  index_given <- !missing(sheetIndex) && !is.null(sheetIndex)
+  if (!index_given) sheetIndex <- 1
+  sheet_given <- (index_given && any(not.na(sheetIndex))) || any(not.na(sheetName))
+  err_sheet_twice <- 'Sheet is provided both in fnRead and in sheetIndex/sheetName: '
+
   if (length(fnRead)>1){
+    # checked here because errors inside the loop only make it go to the next file
+    if (sheet_given) for (this.fnRead in fnRead){
+      if (!is.null(split_sheet_suffix(this.fnRead))) stop(err_sheet_twice, this.fnRead)
+    }
     # browser()
     for (this.fnRead in fnRead){
       retTry <- tryCatch(
         expr = {
-          flexread(this.fnRead, sheetIndex=sheetIndex, sheetName=sheetName, silent=silent, keyby=keyby, char=char, num=num, filetype=filetype,
+          flexread(this.fnRead, sheetIndex=if (index_given) sheetIndex, sheetName=sheetName, silent=silent, keyby=keyby, char=char, num=num, filetype=filetype,
                    clean.names=clean.names, trimspaces=trimspaces, deluseless=deluseless,rename.from=rename.from, rename.to=rename.to, fcounter=fcounter, 
                    fixV1=fixV1,show_hyperlinks=show_hyperlinks,
                    select=select, filter=filter, nrows=nrows, pq_collect=pq_collect,...)
@@ -226,19 +281,22 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
 
   msgOp <- '\nOpening ' %+% bold(fnRead)
-  if (not.na(sheetName)) msgOp <- msgOp %+% ' ' %+% bold(green(sheetName))
+  if (not.na(sheetName[1])) msgOp <- msgOp %+% ' ' %+% bold(green(sheetName[1]))
   message(msgOp);
+
+  fn_split <- split_sheet_suffix(fnRead)
+  if (!is.null(fn_split)){
+    if (sheet_given) stop(err_sheet_twice, fnRead)
+    fnRead     <- fn_split$fn
+    sheetIndex <- fn_split$sheetIndex
+    sheetName  <- fn_split$sheetName
+  }
 
   dots <- substitute(list(...));
 
 #  browser()
 
-  re.gid <- '.*[?&]id=([a-zA-Z0-9_-]{33,44}).*'
-  if (fnRead %~~% re.gid){fnRead <- gsub(re.gid,'\\1',fnRead)}
-
-  re.gid <- ".*/d/([a-zA-Z0-9_-]{33,44})/?.*"
-  if (fnRead %~~% re.gid){fnRead <- gsub(re.gid,'\\1',fnRead)}
-
+  fnRead <- drive_url2id(fnRead)
 
   if (is_char_drive_id(fnRead) & !file.exists(fnRead)){
     message(' Seems to be a Google Drive file.');
@@ -329,7 +387,11 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
   if (filetype=='xls'){
     sheet <- sheetIndex;
-    if (not.na(sheetName)) sheet <- sheetName;
+    if (not.na(sheetName[1])) sheet <- sheetName[1];
+    if (length(sheetName) > 1) { # sheet name in quotes: without them if there is such sheet, otherwise as provided
+      reqq('openxlsx', verbose = F);
+      sheet <- c(intersect(sheetName, openxlsx::getSheetNames(fnRead)), sheet)[1]
+    }
 
     if (as.character(openxlsx_ver)=='1'){
       cat(' with openxlsx::read.xlsx()... ');
