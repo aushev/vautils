@@ -260,6 +260,32 @@ guess_filetype <- function(fnInp){
   return('auto')
 }
 
+# Reads one sheet of an Excel file, for flexread(). sheetName has priority over sheetIndex.
+# '...' goes to openxlsx::read.xlsx() or openxlsx2::read_xlsx(), depending on openxlsx_ver
+flexread_xls <- function(fnRead, sheetIndex, sheetName, openxlsx_ver, show_hyperlinks, ...){
+  sheet <- sheetIndex
+  if (not.na(sheetName[1])) sheet <- sheetName[1]
+  if (length(sheetName) > 1) { # sheet name in quotes: without them if there is such sheet, otherwise as provided
+    reqq('openxlsx', verbose = F)
+    sheet <- c(sheetName %&% openxlsx::getSheetNames(fnRead), sheet)[1]
+  }
+
+  # don't do check.names=clean.names bc it also dedups names
+  if (as.character(openxlsx_ver)=='1'){
+    cat(' with openxlsx::read.xlsx()... ')
+    reqq('openxlsx', verbose = F)
+    rez <- openxlsx::read.xlsx(fnRead, sheet, check.names=F, ...)
+  }
+
+  if (as.character(openxlsx_ver)=='2'){
+    cat(' with openxlsx2::read_xlsx()... ')
+    reqq('openxlsx', verbose = F)
+    rez <- openxlsx2::read_xlsx(fnRead, sheet, check_names=F, show_hyperlinks=show_hyperlinks, ...)
+  }
+
+  return(data.table(rez))
+}
+
 # Final processing of the table after it was read, for flexread(). The order matters:
 # num, char and keyby expect the original column names, rename.from - the cleaned ones
 flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, trimspaces, rename.from, rename.to, silent){
@@ -409,26 +435,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
   flag1 <- 0
 
   if (filetype=='xls'){
-    sheet <- sheetIndex;
-    if (not.na(sheetName[1])) sheet <- sheetName[1];
-    if (length(sheetName) > 1) { # sheet name in quotes: without them if there is such sheet, otherwise as provided
-      reqq('openxlsx', verbose = F);
-      sheet <- c(intersect(sheetName, openxlsx::getSheetNames(fnRead)), sheet)[1]
-    }
-
-    if (as.character(openxlsx_ver)=='1'){
-      cat(' with openxlsx::read.xlsx()... ');
-      reqq('openxlsx', verbose = F);
-      rez <- openxlsx::read.xlsx(fnRead, sheet, check.names=F,...); # don't do check.names=clean.names bc it also dedups names
-    }
-
-    if (as.character(openxlsx_ver)=='2'){
-      cat(' with openxlsx2::read_xlsx()... ');
-      reqq('openxlsx', verbose = F);
-      rez <- openxlsx2::read_xlsx(fnRead, sheet, check_names=F, show_hyperlinks=show_hyperlinks,...); # don't do check.names=clean.names bc it also dedups names
-    }
-
-    rez <- data.table(rez);
+    rez <- flexread_xls(fnRead, sheetIndex=sheetIndex, sheetName=sheetName, openxlsx_ver=openxlsx_ver, show_hyperlinks=show_hyperlinks, ...)
   }
   else if (filetype == 'parquet') {
     cat(' with arrow::open_dataset()... ');
