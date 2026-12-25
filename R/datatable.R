@@ -206,6 +206,39 @@ split_sheet_suffix <- function(fnInp){
   return(list(fn = ret$fn, sheetIndex = sheetIndex, sheetName = sheetName))
 }
 
+# Makes sure that the file is available locally, for flexread(). A Google Drive file (given as
+# ID, URL or drive_id object) is downloaded to the current directory, and the path to the
+# downloaded file is returned. A local path is returned as is
+fetch_remote <- function(fnInp){
+  fnInp <- drive_url2id(fnInp)
+
+  if (is_char_drive_id(fnInp) && !file.exists(fnInp)){
+    message(' Seems to be a Google Drive file.')
+    fnInp <- googledrive::as_id(fnInp)
+  }
+
+  if (fnInp %inherits% 'drive_id') return(fetch_drive(fnInp))
+
+  return(fnInp)
+}
+
+# Downloads a Google Drive file to the current directory, returns the path to the downloaded file
+fetch_drive <- function(drive_id){
+  message(' Opening as Google Drive file.')
+
+  dir_save <- getwd()
+  meta_fn  <- googledrive::drive_get(drive_id)$name
+  fn_save  <- if (nchar(tools::file_ext(meta_fn)) > 0) meta_fn else paste0(meta_fn, '.xlsx')
+  dest     <- file_safeSavePath(fn_save, dir = dir_save, on_exists = 'overwrite')
+
+  if (!file.exists(dest) && (basename(dest) %in% list.files(dir_save, all.files = TRUE))){
+    message(' Seems the file already exists as a stub.')
+    return(dest)
+  }
+
+  return(googledrive::drive_download(drive_id, path = dest, overwrite = TRUE)$local_path)
+}
+
 # Guesses the type of an existing file (or folder) from its name, for flexread().
 # Returns 'auto' if the type is not recognized: such files are read with fread()
 guess_filetype <- function(fnInp){
@@ -313,55 +346,9 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     sheetName  <- fn_split$sheetName
   }
 
-  dots <- substitute(list(...));
+  dots <- list(...)
 
-#  browser()
-
-  fnRead <- drive_url2id(fnRead)
-
-  if (is_char_drive_id(fnRead) & !file.exists(fnRead)){
-    message(' Seems to be a Google Drive file.');
-    fnRead <- googledrive::as_id(fnRead)
-  }
-
-  if (fnRead %inherits% 'drive_id'){
-    message(' Opening as Google Drive file.');
-    #browser()
-
-    
-    dir_save <- getwd()
-    meta     <- googledrive::drive_get(fnRead)
-    meta_fn  <- meta$name
-    meta_ext <- tools::file_ext(meta_fn)
-    fn_save  <- if (nchar(meta_ext) > 0) meta_fn else paste0(meta_fn, ".xlsx")
-    dest <- file_safeSavePath(fn_save, dir = dir_save, on_exists = "overwrite")
-    
-    if (!file.exists(dest) & (basename(dest) %in% list.files(dir_save, all.files = TRUE))){
-      message(' Seems the file already exists as a stub.');
-      drDownloaded <- dest
-    } else drDownloaded <- googledrive::drive_download(fnRead, path=dest, overwrite = T)
-
-    # retTry <- tryCatch(
-    #   expr = {
-    #     drDownloaded <- googledrive::drive_download(fnRead, overwrite = T)
-    #     return(drDownloaded)
-    #   },
-    #   condition = function(cond) {warning(conditionMessage(cond)); cat('\n'); NULL;},
-    #   error     = function(cond) {warning(cond);                   cat('\n'); NULL;}
-    # )
-    # if (is.null(retTry)) return(NULL)
-
-    args_main <- mget(
-      setdiff(names(formals(flexread)), c("fnRead", "...")),
-      envir = environment(),
-      inherits = TRUE
-    )
-    args_main$fnRead <- drDownloaded$local_path
-
-#    rez <- do.call(flexread, args = c(list(fnRead = drDownloaded$local_path),as.list(match.call()[-(1:2)])))
-    rez <- do.call(flexread, c(args_main, list(...)))
-    return(rez)
-  }
+  fnRead <- fetch_remote(fnRead)
 
 
   if (!file.exists(fnRead)){stop('... File not found!\n');return(NULL);}
