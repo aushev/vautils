@@ -352,6 +352,46 @@ flexread_fread <- function(fnRead, select, filter_expr, nrows, fixV1, ...){
   return(rez)
 }
 
+# Reads the first object (in alphabetical order) from an RData file, for flexread()
+flexread_rdata <- function(fnRead){
+  cat(' with loadv()... \n')
+  load_env <- new.env(parent = emptyenv())
+  loadv(fnRead, envir = load_env)
+
+  obj_names <- ls(load_env)
+  if (length(obj_names) == 0) stop('No objects found in RData file: ', fnRead)
+  if (length(obj_names) > 1) {
+    warning('Multiple objects in RData file (returning first): ', paste(obj_names, collapse = ', '))
+    message(' Objects found: ', paste(bold(obj_names), collapse = ', '))
+  }
+
+  rez <- get(obj_names[1], envir = load_env)
+  if (!is.data.frame(rez)) warning('Loaded object is not a data.frame; attempting coercion.')
+  return(as.data.table(rez))
+}
+
+# Reads all files from a zip archive with flexread() and combines them into one table, for flexread().
+# args_read - list of flexread() arguments, used for each file
+flexread_zip <- function(fnRead, args_read){
+  cat(' unzipping and reading...\n')
+  tmp_dir <- tempfile(pattern = 'flexread_zip_')
+  dir.create(tmp_dir)
+  on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+  utils::unzip(fnRead, exdir = tmp_dir)
+
+  zip_files <- list.files(tmp_dir, full.names = TRUE, recursive = TRUE)
+  if (length(zip_files) == 0) stop('No files found in zip archive: ', fnRead)
+  message(' Found ', length(zip_files), ' file(s) in zip. Reading...')
+
+  rez_list <- lapply(zip_files, function(this.fnRead) do.call(flexread, c(list(fnRead = this.fnRead), args_read)))
+  rez_list <- Filter(Negate(is.null), rez_list)
+  if (length(rez_list) == 0) stop('All files in zip archive failed to read.')
+
+  rez <- rbindlist(rez_list, fill = TRUE, use.names = TRUE)
+  cat('Success:', paste(dim(rez), collapse = ' x '), '\n')
+  return(rez)
+}
+
 # Final processing of the table after it was read, for flexread(). The order matters:
 # num, char and keyby expect the original column names, rename.from - the cleaned ones
 flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, trimspaces, rename.from, rename.to, silent){
@@ -517,41 +557,11 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
     rez <- as.data.table(rez);
   }
   else if (filetype == 'zip') {
-        cat(' unzipping and reading...\n');
-        tmp_dir <- tempfile(pattern = 'flexread_zip_')
-        dir.create(tmp_dir)
-        on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
-        utils::unzip(fnRead, exdir = tmp_dir)
-        zip_files <- list.files(tmp_dir, full.names = TRUE, recursive = TRUE)
-        if (length(zip_files) == 0) stop('No files found in zip archive: ', fnRead)
-        message(' Found ', length(zip_files), ' file(s) in zip. Reading...')
-        args_zip <- mget(
-          setdiff(names(formals(flexread)), c("fnRead", "filetype", "...")),
-          envir = environment(),
-          inherits = TRUE
-        )
-        rez_list <- lapply(zip_files, function(f) {
-          do.call(flexread, c(list(fnRead = f, filetype = NULL), args_zip, list(...)))
-        })
-        rez_list <- Filter(Negate(is.null), rez_list)
-        if (length(rez_list) == 0) stop('All files in zip archive failed to read.')
-        rez <- rbindlist(rez_list, fill = TRUE, use.names = TRUE)
-        cat('Success:', paste(dim(rez), collapse = ' x '), '\n')
-        return(rez)
+    args_read <- mget(names(formals(flexread)) %-% cs('fnRead,filetype,...'))
+    return(flexread_zip(fnRead, args_read=c(args_read, list(...))))
   } # e. filetype == 'zip'
   else if (filetype == 'rdata') {
-    cat(' with loadv()... \n');
-    load_env <- new.env(parent = emptyenv())
-    loadv(fnRead, envir = load_env)
-    obj_names <- ls(load_env)
-    if (length(obj_names) == 0) stop('No objects found in RData file: ', fnRead)
-    if (length(obj_names) > 1) {
-      warning('Multiple objects in RData file (returning first): ', paste(obj_names, collapse = ', '))
-      message(' Objects found: ', paste(bold(obj_names), collapse = ', '))
-    }
-    rez <- get(obj_names[1], envir = load_env)
-    if (!is.data.frame(rez)) warning('Loaded object is not a data.frame; attempting coercion.')
-    rez <- as.data.table(rez)
+    rez <- flexread_rdata(fnRead)
   }
   else {
     rez <- flexread_fread(fnRead, select=select, filter_expr=filter_expr, nrows=nrows, fixV1=fixV1, ...)
