@@ -261,8 +261,10 @@ guess_filetype <- function(fnInp){
 }
 
 # Reads one sheet of an Excel file, for flexread(). sheetName has priority over sheetIndex.
-# '...' goes to openxlsx::read.xlsx() or openxlsx2::read_xlsx(), depending on openxlsx_ver
-flexread_xls <- function(fnRead, sheetIndex, sheetName, openxlsx_ver, show_hyperlinks, ...){
+# '...' goes to openxlsx::read.xlsx() or openxlsx2::read_xlsx(), depending on openxlsx_ver.
+# skip: number of rows to skip before the header, like in fread(). It is after '...' so that
+# skipEmptyRows and skipEmptyCols are not taken for it
+flexread_xls <- function(fnRead, sheetIndex, sheetName, openxlsx_ver, show_hyperlinks, ..., skip=NULL){
   sheet <- sheetIndex
   if (not.na(sheetName[1])) sheet <- sheetName[1]
   if (length(sheetName) > 1) { # sheet name in quotes: without them if there is such sheet, otherwise as provided
@@ -270,18 +272,24 @@ flexread_xls <- function(fnRead, sheetIndex, sheetName, openxlsx_ver, show_hyper
     sheet <- c(sheetName %&% openxlsx::getSheetNames(fnRead), sheet)[1]
   }
 
+  args_read <- list(...)
+  if (!is.null(skip)){
+    if (!is.numeric(skip) || !isTRUE(skip>=0)) stop('*skip* argument must be a non-negative number for Excel files')
+    args_read$startRow <- skip + 1
+  }
+
   # don't do check.names=clean.names bc it also dedups names
   if (as.character(openxlsx_ver)=='1'){
     cat(' with openxlsx::read.xlsx()... ')
     reqq('openxlsx', verbose = F)
-    rez <- openxlsx::read.xlsx(fnRead, sheet, check.names=F, ...)
+    rez <- do.call(openxlsx::read.xlsx, c(list(fnRead, sheet, check.names=F), args_read))
   }
-
-  if (as.character(openxlsx_ver)=='2'){
+  else if (as.character(openxlsx_ver)=='2'){
     cat(' with openxlsx2::read_xlsx()... ')
-    reqq('openxlsx', verbose = F)
-    rez <- openxlsx2::read_xlsx(fnRead, sheet, check_names=F, show_hyperlinks=show_hyperlinks, ...)
+    reqq('openxlsx2', verbose = F)
+    rez <- do.call(openxlsx2::read_xlsx, c(list(fnRead, sheet, check_names=F, show_hyperlinks=show_hyperlinks), args_read))
   }
+  else stop('openxlsx_ver must be 1 or 2, received: ', openxlsx_ver)
 
   return(data.table(rez))
 }
@@ -531,7 +539,7 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 #  browser()
 
   # not dots$skip: that would also match skipEmptyRows, skipEmptyCols etc.
-  if (!is.null(dots[['skip']]) & !filetype %in% c('auto', 'parquet')){
+  if (!is.null(dots[['skip']]) & filetype %!in% cs('auto,parquet,xls')){
     skip <- as.numeric(dots[['skip']]);
     if (!isTRUE(skip>0)) stop('*skip* argument must be a positive integer');
     names(rez) <- sapply(rez[skip,], as.character); #as.character(unlist(rez[skip,]));
