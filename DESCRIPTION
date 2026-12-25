@@ -2,7 +2,7 @@ Package: vautils
 Type: Package
 Title: Helper Functions for Everyday Data Processing
 Date: 2026-12-25
-Version: 0.1.2.75
+Version: 0.1.2.76
 Authors@R: person("Vasily", "Aushev", email = "vasily@aushev.name",
         role = c("aut", "cre"))
 Description: A personal collection of helper functions for routine data
