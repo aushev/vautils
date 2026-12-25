@@ -260,6 +260,42 @@ guess_filetype <- function(fnInp){
   return('auto')
 }
 
+# Final processing of the table after it was read, for flexread(). The order matters:
+# num, char and keyby expect the original column names, rename.from - the cleaned ones
+flexread_cleanup <- function(dtIn, num, char, keyby, clean.names, deluseless, trimspaces, rename.from, rename.to, silent){
+  for (.col in num){
+    if (.col %in% names(dtIn) & !class(dtIn[[.col]])=='character') dtIn[[.col]] <- as.numeric(as.character(dtIn[[.col]]))
+  }
+
+  for (.col in char){
+    if (! .col %in% names(dtIn)) {warning(.col,' asked to be converted to character but this column not found!'); next;}
+    if (! class(dtIn[[.col]]) %===% 'character') set(dtIn, j = .col, value = as.character(dtIn[[.col]]))
+  }
+
+  if (not.na(keyby)) {
+    if (sum(keyby %in% names(dtIn))>0) {
+      cat('\n Setting key column(s): ' %+% bold(keyby %&% names(dtIn)))
+      setkeyv(dtIn, keyby)
+    } else warning('Key columns not found!')
+  }
+
+  if (clean.names == T) names(dtIn) <- cleannames(names(dtIn))
+  if (deluseless == T)  dtIn <- dt_deluselesscols(dtIn)
+
+  if (trimspaces == T){
+    for (i in seq_len(ncol(dtIn))){
+      if (is.character(dtIn[[i]])) dtIn[[i]] <- trimws(dtIn[[i]])
+    }
+  }
+
+  if (!is.null(rename.to)){
+    cat('\n')
+    dtIn %<>% dt_setnames(rename.from, rename.to, verbose=!silent)
+  }
+
+  return(dtIn)
+}
+
 #######################################################################################################################################
 # The sheet can also be given in fnRead, after '||' or '::' (see split_sheet_suffix() above):
 #   flexread('myfile.xlsx||Sheet1')  - by name
@@ -505,47 +541,8 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
   if (length(rez)>0) cat('Success:', paste(dim(rez),collapse = ' x '));
 
-#  browser()
-
-  if (!is.null(num)){
-    for (.col in num){
-      if (.col %in% names(rez) & !class(rez[[.col]])=='character'){rez[[.col]] <- as.numeric(as.character(rez[[.col]]));}
-    } # e. for
-  } # e. if
-
-  if (!is.null(char)){
-    for (.col in char){
-      if (! .col %in% names(rez)) {warning(.col,' asked to be converted to character but this column not found!'); next;}
-      if (! class(rez[[.col]]) %===% 'character'){
-        #rez[[.col]] <- as.character(rez[[.col]])
-        set(rez, j = .col, value = as.character(rez[[.col]]))
-        }
-    } # e. for
-  } # e. if !is.null(char)
-
-  if (not.na(keyby)) {
-    if (sum(keyby %in% names(rez))>0) {
-      cat('\n Setting key column(s): ' %+% bold(keyby %&% names(rez)))
-      setkeyv(rez, keyby);
-    } else warning('Key columns not found!');
-  }
-
-
-  if (clean.names == T) names(rez) <- cleannames(names(rez));
-  if (deluseless == T) rez <- dt_deluselesscols(rez);
-
-  if (trimspaces==T){
-    for (i in seq_len(ncol(rez))){
-      if (is.character(rez[[i]]))
-        rez[[i]] <- trimws(rez[[i]])
-    }
-  } # e. trimspaces
-
-  if (!is.null(rename.to)){
-    # stopifnot(length(rename.from)==length(rename.to));
-    cat('\n')
-    rez %<>% dt_setnames(rename.from, rename.to, verbose=!silent);
-  }
+  rez <- flexread_cleanup(rez, num=num, char=char, keyby=keyby, clean.names=clean.names, deluseless=deluseless,
+                          trimspaces=trimspaces, rename.from=rename.from, rename.to=rename.to, silent=silent)
 
   cat('\n')
   return(rez);
