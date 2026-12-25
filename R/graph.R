@@ -177,7 +177,7 @@ ggsaveopen_device <- function(device, ext) {
 
 
 # Open device, print every plot, optionally add a debug-text page, close device.
-ggsaveopen_draw <- function(device, device_args, plots, debug_text = NA) {
+ggsaveopen_draw <- function(device, device_args, plots, debug_text = NA, debug_fontsize = 7) {
   do.call(device, device_args)
   id <- grDevices::dev.cur()
   # Closes the device even on error; the file is complete when this function returns.
@@ -202,7 +202,7 @@ ggsaveopen_draw <- function(device, device_args, plots, debug_text = NA) {
       x    = grid::unit(0.02, "npc"), 
       y    = grid::unit(0.98, "npc"),
       just = c("left", "top"),
-      gp   = grid::gpar(fontsize = 9, fontfamily = "mono")
+      gp   = grid::gpar(fontsize = debug_fontsize, fontfamily = "mono")
     )
   } # e. if (debug_text)
 } # e. ggsaveopen_draw()
@@ -218,6 +218,7 @@ ggsaveopen <- function(
     use_print = FALSE,      # draw with print() on an explicit device instead of ggsave()
     width = 8, height = 8, res = 300,
     debug_text = NA,        # extra last page (multipage devices, use_print path only)
+    debug_fontsize = 7,
     ...) {
 
   if (OUT == 0) {
@@ -229,8 +230,9 @@ ggsaveopen <- function(
   ext <- tolower(tools::file_ext(fn))
   dev <- ggsaveopen_device(device, ext)
 
-  message("Saving as ", crayon::bold(fn))
   message("Input plot is of class:\t", paste(crayon::bold(class(inpPlot)), collapse = ", "))
+  message("Saving as ", crayon::bold(fn))
+  message("Working directory is ", crayon::bold(getwd()))
 
   # A plain list is a list of separate plots; ggplot/ggsurvplot objects are not.
   is_plot_list <- class(inpPlot) %===% "list"
@@ -248,7 +250,8 @@ ggsaveopen <- function(
     ggsaveopen_draw(
       dev$fun, device_args,
       plots = if (is_plot_list) inpPlot else list(inpPlot),
-      debug_text = if (dev$multipage) debug_text
+      debug_text = if (dev$multipage) debug_text,
+      debug_fontsize=debug_fontsize
     )
   } else {
     message("Printing with ", crayon::bold("ggsave()"))
