@@ -393,6 +393,30 @@ flexread_rdata <- function(fnRead){
   return(as.data.table(rez))
 }
 
+# Calls flexread() for one file, with the other arguments given as a list.
+# quote=TRUE is needed for filter=quote(...): otherwise do.call() evaluates it
+flexread_call <- function(fnRead, args_read){
+  do.call('flexread', c(list(fnRead = fnRead), args_read), quote=TRUE)
+}
+
+# Tries several paths one by one and returns the first file that opens, for flexread().
+# args_read - list of flexread() arguments, used for each path
+flexread_try_paths <- function(fnRead, args_read){
+  for (this.fnRead in fnRead){
+    rez <- tryCatch(
+      flexread_call(this.fnRead, args_read),
+      error = function(cond) {
+        message(red('Failed to open: ', bold(this.fnRead), '\n'), conditionMessage(cond), '\n=================\n')
+        cat('\n')
+        return(NULL)
+      }
+    )
+    if (!is.null(rez)) return(rez)
+  }
+
+  stop('All file paths in fnRead failed to open.')
+}
+
 # Reads all files from a zip archive with flexread() and combines them into one table, for flexread().
 # args_read - list of flexread() arguments, used for each file
 flexread_zip <- function(fnRead, args_read){
@@ -406,8 +430,7 @@ flexread_zip <- function(fnRead, args_read){
   if (length(zip_files) == 0) stop('No files found in zip archive: ', fnRead)
   message(' Found ', length(zip_files), ' file(s) in zip. Reading...')
 
-  # quote=TRUE is needed for filter=quote(...): otherwise do.call() evaluates it
-  rez_list <- lapply(zip_files, function(this.fnRead) do.call(flexread, c(list(fnRead = this.fnRead), args_read), quote=TRUE))
+  rez_list <- lapply(zip_files, flexread_call, args_read=args_read)
   rez_list <- Filter(Negate(is.null), rez_list)
   if (length(rez_list) == 0) stop('All files in zip archive failed to read.')
 
@@ -487,43 +510,21 @@ flexread <- function(fnRead, sheetIndex=1, sheetName=NA,
 
   if (is.na(nrows_first)) nrows_first <- is_nrows_first(sys.call(), parent.frame())
 
-  # sheetIndex=NULL means "not provided": this is how the call for multiple files below passes it on
+  # sheetIndex=NULL is the same as not providing it
   index_given <- !missing(sheetIndex) && !is.null(sheetIndex)
   if (!index_given) sheetIndex <- 1
   sheet_given <- (index_given && any(not.na(sheetIndex))) || any(not.na(sheetName))
   err_sheet_twice <- 'Sheet is provided both in fnRead and in sheetIndex/sheetName: '
 
   if (length(fnRead)>1){
-    # checked here because errors inside the loop only make it go to the next file
+    # checked here because errors inside flexread_try_paths() only make it go to the next file
     if (sheet_given) for (this.fnRead in fnRead){
       if (!is.null(split_sheet_suffix(this.fnRead))) stop(err_sheet_twice, this.fnRead)
     }
-    # browser()
-    for (this.fnRead in fnRead){
-      retTry <- tryCatch(
-        expr = {
-          flexread(this.fnRead, sheetIndex=if (index_given) sheetIndex, sheetName=sheetName, silent=silent, keyby=keyby, char=char, num=num, filetype=filetype,
-                   clean.names=clean.names, trimspaces=trimspaces, deluseless=deluseless,rename.from=rename.from, rename.to=rename.to, fcounter=fcounter, 
-                   fixV1=fixV1,show_hyperlinks=show_hyperlinks,
-                   select=select, filter=filter, nrows=nrows, nrows_first=nrows_first, pq_collect=pq_collect,...)
-        },
-#        condition = function(cond) {warning(conditionMessage(cond)); cat('\n'); NULL;},
-        error = function(cond) {
-          message(
-            red('Failed to open: ', bold(this.fnRead), '\n'),
-            'Condition: ', cond,'\n',
-            conditionMessage(cond), 
-            '\n=================\n'
-          ); 
-          cat('\n'); NULL;
-        }
-      ) # e. tryCatch()
-      if (!is.null(retTry)) return(retTry)  # Return on first success
-    } # e. for
-#    message('\nok!!!\n')
-#    if (!is.null(retTry)) return(retTry)
-    # message('\nNO!!!\n')
-    stop("All file paths in fnRead failed to open.")
+
+    args_read <- mget(names(formals(flexread)) %-% cs('fnRead,...'))
+    if (!index_given) args_read$sheetIndex <- NULL # removes it from the list: otherwise it would count as provided
+    return(flexread_try_paths(fnRead, args_read=c(args_read, list(...))))
   } # e. if(length(fnRead)>1)
 
 
